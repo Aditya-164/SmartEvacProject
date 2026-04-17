@@ -9,7 +9,6 @@ from streamlit_folium import st_folium
 # --- PAGE SETUP & CUSTOM CSS ---
 st.set_page_config(page_title="NDRF Command Portal", layout="wide", page_icon="🚁")
 
-# Inject custom CSS to make it look like a sleek, dark-mode command center
 st.markdown("""
     <style>
     .stApp { background-color: #0E1117; }
@@ -40,16 +39,12 @@ households_df, shelters_df, evacuees_df, routes_df, airlift_df = load_data()
 G = load_graph()
 occupancy_data = routes_df.groupby('Assigned_Shelter')['Family_Size'].sum().to_dict()
 
-# stranded_ids = set(airlift_df['Node_ID']) if not airlift_df.empty else set()
-# routed_evacuees = evacuees_df[~evacuees_df['Node_ID'].isin(stranded_ids)]
-
 # --- HEADER ---
 st.title("🚁 NDRF TACTICAL EVACUATION COMMAND")
 st.markdown("_Live Flood Routing & Asset Deployment System_")
 st.divider()
 
 # --- INTERACTIVE CONTROLS ---
-# This slider lets the commander adjust the risk threshold on the fly!
 st.sidebar.title("⚙️ Tactical Controls")
 risk_threshold = st.sidebar.slider(
     "Evacuation Risk Threshold", 
@@ -57,11 +52,9 @@ risk_threshold = st.sidebar.slider(
     help="Lowering this will flag more households for evacuation."
 )
 
-# Dynamically filter who needs evacuation based on the slider!
 dynamic_evacuees = households_df[households_df['Exact_Risk_Score'] >= risk_threshold]
 evacuee_ids = set(dynamic_evacuees['Node_ID'])
 
-# ✨ THE FIX: Calculate stranded and routed people based on the DYNAMIC list, not the static CSV
 stranded_ids = set(airlift_df['Node_ID']) if not airlift_df.empty else set()
 routed_evacuees = dynamic_evacuees[~dynamic_evacuees['Node_ID'].isin(stranded_ids)]
 
@@ -80,23 +73,19 @@ for _, row in shelters_df.iterrows():
 # --- HUD METRICS ---
 col1, col2, col3, col4 = st.columns(4)
 col1.metric("Total Safe", len(households_df) - len(dynamic_evacuees))
-# Delta shows how the slider changes the active evacuees compared to the baseline (evacuees_df)
 col2.metric("Ground Evacuations", len(routed_evacuees))
 col3.metric("Airlifts Required", len(airlift_df), delta="Critical", delta_color="inverse")
 col4.metric("Shelters Online", len(shelters_df))
 
-st.write("") # Spacer
+st.write("") 
 
 # --- MAIN DASHBOARD SPLIT ---
-# 70% of screen for Map, 30% for Live Analytics
 map_col, stats_col = st.columns([2.5, 1])
 
 with map_col:
-    # Build the Map
     first_shelter = shelters_df.iloc[0]['Shelter_Node_ID']
     m = folium.Map(location=[G.nodes[first_shelter]['y'], G.nodes[first_shelter]['x']], zoom_start=14, tiles="CartoDB dark_matter")
 
-    # Plot Safe
     for _, row in households_df.iterrows():
         n_id = int(row['Node_ID'])
         if n_id not in evacuee_ids:
@@ -105,17 +94,18 @@ with map_col:
     # Plot Routed Evacuees (Red)
     for _, row in routed_evacuees.iterrows():
         n_id = int(row['Node_ID'])
-        f_size = int(row['Family_Size']) # The int() fixes the "2.0" decimal bug!
+        f_size = int(row['Family_Size']) 
         risk = row.get('Exact_Risk_Score', 'N/A')
         
         # Format the binary data into readable text
-        elderly = "Yes" if row.get('Elderly_Present') == 1 else "No"
+        n_elderly = int(row.get('Num_Elderly', 0))
+        n_children = int(row.get('Num_Children', 0))
         b_type = "Kutcha/Weak" if row.get('Building_Type') == 1 else "Pucca/Concrete"
         tooltip = f"""
         <b>Ground Evac ID:</b> {n_id}<br>
         <b>Family Size:</b> {f_size} members<br>
+        <b>Elderly/Children:</b> {n_elderly} / {n_children}<br>
         <b>Risk Score:</b> {risk}<br>
-        <b>Elderly Present:</b> {elderly}<br>
         <b>Building Type:</b> {b_type}
         """
         folium.CircleMarker(location=[G.nodes[n_id]['y'], G.nodes[n_id]['x']], radius=5, color='#FF003C', fill=True, fill_opacity=0.9, tooltip=tooltip).add_to(m)
@@ -123,23 +113,22 @@ with map_col:
     # Plot Stranded Evacuees (Purple for Airlift)
     for _, row in airlift_df.iterrows():
         n_id = int(row['Node_ID'])
-        f_size = int(row['Family_Size']) # Fixes the decimal bug here too
-        
-        # We look up their original stats from the main households_df
+        f_size = int(row['Family_Size']) 
         original_stats = households_df[households_df['Node_ID'] == n_id].iloc[0]
         risk = original_stats['Exact_Risk_Score']
-        elderly = "Yes" if original_stats['Elderly_Present'] == 1 else "No"
+        n_elderly = int(original_stats.get('Num_Elderly', 0))
+        n_children = int(original_stats.get('Num_Children', 0))
         b_type = "Kutcha/Weak" if original_stats['Building_Type'] == 1 else "Pucca/Concrete"
         
         tooltip = f"""
         <b>🚨 AIRLIFT REQUIRED</b><br>
         <b>ID:</b> {n_id}<br>
         <b>Family Size:</b> {f_size} members<br>
+        <b>Elderly/Children:</b> {n_elderly} / {n_children}<br>
         <b>Risk Score:</b> {risk}<br>
-        <b>Elderly Present:</b> {elderly}<br>
         <b>Building Type:</b> {b_type}
         """
-        # Make them larger and purple so they stand out to the rescue teams
+
         folium.CircleMarker(location=[G.nodes[n_id]['y'], G.nodes[n_id]['x']], radius=8, color='#9D00FF', fill=True, fill_opacity=0.9, tooltip=tooltip).add_to(m)
 
     # Plot Shelters
@@ -150,7 +139,7 @@ with map_col:
         color = 'darkred' if occ >= cap else 'green'
         folium.Marker(location=[G.nodes[s_id]['y'], G.nodes[s_id]['x']], icon=folium.Icon(color=color, icon='tower', prefix='fa'), tooltip=f"Shelter {s_id}: {occ}/{cap}").add_to(m)
 
-    # Plot Routes (Logic handles the new dropdown selector)
+    # Plot Routes 
     for _, row in routes_df.iterrows():
         evac_node = row['Evacuee_Node']
 
@@ -170,8 +159,7 @@ with map_col:
 
 with stats_col:
     st.subheader("📊 Live Shelter Capacity")
-    
-    # Prepare data for Plotly Chart
+
     chart_data = []
     for _, row in shelters_df.iterrows():
         s_id = str(row['Shelter_Node_ID'])[-4:] 
@@ -181,7 +169,6 @@ with stats_col:
     
     df_chart = pd.DataFrame(chart_data)
     
-    # Create an interactive stacked bar chart
     fig = px.bar(df_chart, x="Shelter", y=["Occupancy", "Available"], 
                  title="Current Fill Status",
                  color_discrete_map={"Occupancy": "#FF003C", "Available": "#00FF41"})

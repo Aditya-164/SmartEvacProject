@@ -18,17 +18,16 @@ def calculate_evacuation_routes(place_name="Alappuzha, Kerala, India"):
     edges_to_remove = []
 
     # Iterate through all roads and randomly flag ~5% of them as "Flooded"
-    # OSMnx uses MultiDiGraphs, so we need the u, v, and key to remove the exact edge
     for u, v, key, data in G.edges(keys=True, data=True):
         if random.random() < 0.05: # 5% chance a road is blocked
             edges_to_remove.append((u, v, key))
             
-    # Remove the flooded roads from the graph
+    # Removing the flooded roads from the graph
     G.remove_edges_from(edges_to_remove)
     print(f"🚧 {len(edges_to_remove)} road segments are flooded and impassable!")
     # -----------------------------------------------
     
-    # --- PRO UPGRADE 2: INITIALIZE DYNAMIC TRAFFIC WEIGHTS ---
+    # --- INITIALIZE DYNAMIC TRAFFIC WEIGHTS ---
     # Set the baseline travel weight to the physical length of the road
     for u, v, key, data in G.edges(keys=True, data=True):
         data['travel_weight'] = data.get('length', 1.0)
@@ -42,8 +41,9 @@ def calculate_evacuation_routes(place_name="Alappuzha, Kerala, India"):
             'current_occupancy': 0
         }
         
-    # Sort evacuees: Elderly get priority routing before traffic builds up!
-    evacuees_df = evacuees_df.sort_values(by='Elderly_Present', ascending=False)
+    # Sort evacuees: Families with most elderly and children get priority routing!
+    evacuees_df['Dependents_Total'] = evacuees_df['Num_Elderly'] + evacuees_df['Num_Children']
+    evacuees_df = evacuees_df.sort_values(by=['Num_Elderly', 'Dependents_Total'], ascending=[False, False])
     
     final_routes = []
     unassigned = []
@@ -58,14 +58,12 @@ def calculate_evacuation_routes(place_name="Alappuzha, Kerala, India"):
         distances = []
         for shelter_node in shelter_status.keys():
             try:
-                # Use the dynamic 'travel_weight' (which includes traffic) to find the fastest path
+                # Using the dynamic 'travel_weight' (which includes traffic) to find the fastest path
                 dist = nx.shortest_path_length(G, source=evac_node, target=shelter_node, weight='travel_weight')
                 distances.append((shelter_node, dist))
             except nx.NetworkXNoPath:
-                # This happens if the flood simulation completely cut off this node!
                 continue 
-                
-        # Sort shelters by fastest traffic-adjusted route
+
         distances.sort(key=lambda x: x[1])
         assigned = False
         
@@ -80,12 +78,11 @@ def calculate_evacuation_routes(place_name="Alappuzha, Kerala, India"):
                 # Fetch the exact sequence of intersections for this path
                 path_nodes = nx.shortest_path(G, source=evac_node, target=shelter_node, weight='travel_weight')
                 
-                # --- PRO UPGRADE 3: APPLY TRAFFIC CONGESTION PENALTY ---
-                # Loop through the exact roads this family is taking and increase their traffic weight
+                # --- 3: APPLY TRAFFIC CONGESTION PENALTY ---
+                # Looping through the exact roads this family is taking and increase their traffic weight
                 for i in range(len(path_nodes) - 1):
                     u = path_nodes[i]
                     v = path_nodes[i+1]
-                    # Check if edge exists (OSMnx uses MultiDiGraphs, so we check index 0)
                     if G.has_edge(u, v, 0):
                         # Increase the weight by 5% per family member taking up space in the car/bus
                         G[u][v][0]['travel_weight'] *= (1.0 + (0.05 * family_size))
@@ -95,7 +92,7 @@ def calculate_evacuation_routes(place_name="Alappuzha, Kerala, India"):
                     'Evacuee_Node': evac_node,
                     'Assigned_Shelter': shelter_node,
                     'Family_Size': family_size,
-                    'Effective_Weight': round(dist, 2), # This is the traffic-adjusted distance
+                    'Effective_Weight': round(dist, 2), 
                     'Path_Nodes': path_nodes
                 })
                 assigned = True
@@ -104,7 +101,7 @@ def calculate_evacuation_routes(place_name="Alappuzha, Kerala, India"):
         if not assigned:
             unassigned.append((evac_node, family_size))
 
-    # 4. Save the Results
+    # 4. Saving the Results
     routes_df = pd.DataFrame(final_routes)
     routes_df.to_csv("evacuation_routes.csv", index=False)
     
@@ -118,7 +115,6 @@ def calculate_evacuation_routes(place_name="Alappuzha, Kerala, India"):
         print(f"⚠️ Warning: {len(unassigned)} households ({total_unassigned} people) are completely cut off!")
         print("💾 Saved stranded households to 'airlift_targets.csv'")
     else:
-        # Create an empty file just so Module 5 doesn't crash if everyone is safe
         pd.DataFrame(columns=['Node_ID', 'Family_Size']).to_csv("airlift_targets.csv", index=False)
     # -----------------------------------------------
     print("\n--- Final Shelter Occupancy (Individuals) ---")

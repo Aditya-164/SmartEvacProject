@@ -17,12 +17,12 @@ Below is a complete breakdown of every technical feature, algorithm, and UI comp
 **AI & Machine Learning Features:**
 * 80/20 Train-Test data splitting for model validation.
 * Random Forest Classifier for non-linear vulnerability prediction.
-* Multi-feature triage based on Distance, Elevation, Building Type, and Elderly Presence.
+* Multi-feature triage based on Distance, Elevation, Building Type, and a continuous Dependents Ratio (Elderly & Children counts)
 
 **Graph Theory & Routing Features:**
 * K-Means Spatial Clustering for mathematical shelter optimization (5 centroids).
 * "Flooded Road" Simulator (randomly severs 5% of network edges).
-* Prioritized routing queue (Elderly-present households routed first).
+* Prioritized routing queue (Households with the highest number of dependents are routed first).
 * Dynamic Traffic Congestion using a modified Bureau of Public Roads (BPR) algorithm (5% edge weight penalty per evacuee).
 * Atomic Family Constraints (families are never split across shelters).
 * Automated "Islanded Node" detection for unreachable households.
@@ -67,12 +67,12 @@ The pipeline is split into a logical sequence of Python modules that feed data i
 
 ### **Module 2: AI Risk Classification**
 * **80/20 Train-Test Split:** Prepares the data from Module 1 for rigorous machine learning evaluation.
-* **Random Forest AI Triage:** A machine learning model learns the complex, non-linear relationships between a household's physical features (Elevation, Distance to Hazard) and social features (Building Type, Elderly Presence).
+* **Random Forest AI Triage:** A machine learning model learns the complex, non-linear relationships between a household's physical features (Elevation, Distance to Hazard) and social features (Building Type, Exact Counts of Elderly and Children).
 * **Risk Filtering:** Runs inference on the entire city to instantly classify risk levels, filtering out the "Safe" households and passing only the strict list of "High-Risk Evacuees" to the routing module.
 
 ### **Module 3: Dynamic Graph Theory Routing**
 * **Flooded Road Simulator:** Before routing begins, the algorithm randomly destroys (deletes) 5% of the road network's edges. This simulates disaster conditions and forces the routing engine to find complex detours.
-* **Elderly Prioritization:** Sorts the evacuation queue so that households marked with an `Elderly_Presence` flag are routed to shelters first.
+* **Dependents Prioritization:** Sorts the evacuation queue so that households with the highest combined count of elderly and young children are mathematically prioritized and routed to shelters first.
 * **Atomic Family Constraints:** Uses `networkx.shortest_path` to evaluate shelter capacity against the *entire family size*. If a shelter has 3 beds left but the family has 4 members, the algorithm preserves the family unit and seamlessly reroutes them to the next best option.
 * **Dynamic Traffic Congestion (BPR Simulation):** Implements dynamic edge penalties. Every time a family is routed down a street, that specific street's mathematical "weight" increases by 5% per family member. This accurately simulates traffic buildup, forcing subsequent evacuees to utilize side streets!
 * **Airlift Target Identification:** Automatically detects "islanded" nodes—families completely cut off because all connecting roads were deleted by the flood simulator. It aborts ground routing for these families and saves their coordinates to a dedicated `airlift_targets.csv` file.
